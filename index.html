@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Guess the Number — a tiny web game</title>
+  <style>
+    :root{
+      --fg:#111; --bg:#faf9f7; --accent:#0a66c2; --muted:#666; --card:#fff; --border:#e6e2dc;
+    }
+    html,body{height:100%}
+    body{
+      margin:0; padding:0; font:16px/1.5 Georgia, "Times New Roman", serif; color:var(--fg); background:var(--bg);
+    }
+    header,main,footer{max-width:720px; margin:0 auto; padding:16px;}
+    header{padding-top:32px}
+    h1{font-size:28px; margin:0 0 8px 0}
+    .sub{color:var(--muted); font-size:14px}
+    .card{background:var(--card); border:1px solid var(--border); border-radius:12px; padding:16px; box-shadow:0 1px 0 rgba(0,0,0,.02)}
+    label{display:block; margin-bottom:6px}
+    input[type=number]{width:100%; padding:10px 12px; border:1px solid var(--border); border-radius:10px; font:inherit}
+    button{cursor:pointer; border:none; border-radius:10px; padding:10px 14px; font:inherit; background:var(--accent); color:white}
+    button[disabled]{opacity:.5; cursor:not-allowed}
+    .row{display:flex; gap:8px; align-items:center}
+    .row > *{flex:1}
+    .hint{font-size:14px; color:var(--muted)}
+    .pill{display:inline-block; padding:2px 8px; border:1px solid var(--border); border-radius:999px; font-size:12px; background:#fff}
+    details{margin-top:8px}
+    .range{font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:14px}
+    .small{font-size:13px; color:var(--muted)}
+    .stats{display:flex; gap:8px; flex-wrap:wrap}
+    .stats span{border:1px solid var(--border); border-radius:8px; padding:6px 8px; background:#fff}
+    a{color:var(--accent)}
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Guess the Number</h1>
+    <div class="sub">A tiny browser game in one file — clean and old‑school on purpose.</div>
+  </header>
+
+  <main class="card" id="app">
+    <div class="row" style="margin-bottom:12px">
+      <div>
+        <label for="difficulty">Difficulty</label>
+        <select id="difficulty">
+          <option value="10">1–10</option>
+          <option value="100" selected>1–100</option>
+          <option value="1000">1–1,000</option>
+        </select>
+      </div>
+      <div>
+        <label>&nbsp;</label>
+        <button id="newGame">New game</button>
+      </div>
+    </div>
+
+    <p class="hint">I’m thinking of an integer in the range <span class="range" id="rangeLabel">1–100</span>. Try to guess it in as few steps as possible. You’ll get 
+      <span class="pill">higher</span> / <span class="pill">lower</span> hints.
+    </p>
+
+    <div class="row">
+      <input id="guess" type="number" inputmode="numeric" placeholder="Type your guess…" />
+      <button id="submit">Guess</button>
+    </div>
+
+    <p id="feedback" style="min-height:1.5em; margin-top:10px"></p>
+
+    <details>
+      <summary class="hint">Show optimal strategy hint</summary>
+      <div class="small">Binary search wins: always guess the midpoint of the remaining possible range. Current recommended guess: <span id="midHint">50</span>.</div>
+    </details>
+
+    <hr />
+    <div class="stats">
+      <span>Attempts: <strong id="attempts">0</strong></span>
+      <span>Best (fewest attempts): <strong id="best">&mdash;</strong></span>
+      <span>Games played: <strong id="games">0</strong></span>
+      <span>Current range: <strong id="currentRange">1–100</strong></span>
+    </div>
+
+    <p class="small">Tip: share a custom difficulty by appending <code>#max=1000</code> to the URL.</p>
+  </main>
+
+  <footer>
+    <p class="small">Made with plain HTML/CSS/JS. No frameworks, no tracking. You can view the source of this page; it’s the whole game.</p>
+  </footer>
+
+  <script>
+    (function(){
+      const $ = (sel) => document.querySelector(sel);
+      const guessEl = $('#guess');
+      const submitEl = $('#submit');
+      const feedbackEl = $('#feedback');
+      const attemptsEl = $('#attempts');
+      const bestEl = $('#best');
+      const gamesEl = $('#games');
+      const rangeLabel = $('#rangeLabel');
+      const currentRange = $('#currentRange');
+      const midHint = $('#midHint');
+      const newGameBtn = $('#newGame');
+      const difficultySel = $('#difficulty');
+
+      let min = 1, max = 100, target = 0, attempts = 0, games = 0;
+
+      function loadPrefs(){
+        try{
+          const savedBest = localStorage.getItem('guess_best_'+max);
+          bestEl.textContent = savedBest ? savedBest : '—';
+          const savedGames = localStorage.getItem('guess_games');
+          games = savedGames ? parseInt(savedGames,10) : 0;
+          gamesEl.textContent = games;
+        }catch(e){ /* ignore */ }
+      }
+
+      function saveBest(attempts){
+        try{
+          const key = 'guess_best_'+max;
+          const prev = localStorage.getItem(key);
+          if(!prev || attempts < parseInt(prev,10)){
+            localStorage.setItem(key, String(attempts));
+            bestEl.textContent = attempts;
+          }
+          localStorage.setItem('guess_games', String(games));
+        }catch(e){ /* ignore */ }
+      }
+
+      function setRange(newMax){
+        max = newMax;
+        min = 1;
+        target = Math.floor(Math.random()*max)+1;
+        attempts = 0;
+        attemptsEl.textContent = '0';
+        feedbackEl.textContent = '';
+        guessEl.value = '';
+        rangeLabel.textContent = `1–${max.toLocaleString()}`;
+        currentRange.textContent = `1–${max.toLocaleString()}`;
+        midHint.textContent = Math.floor((min+max)/2);
+        bestEl.textContent = localStorage.getItem('guess_best_'+max) || '—';
+      }
+
+      function parseHash(){
+        const m = location.hash.match(/max=(\d+)/);
+        if(m){
+          const hMax = Math.max(2, Math.min(1_000_000, parseInt(m[1],10)));
+          // try to align the dropdown if it matches a known value
+          const opts = Array.from(difficultySel.options).map(o=>parseInt(o.value,10));
+          const matchIdx = opts.indexOf(hMax);
+          if(matchIdx>=0) difficultySel.selectedIndex = matchIdx;
+          setRange(hMax);
+        }
+      }
+
+      function updateMidHint(){
+        midHint.textContent = Math.floor((min+max)/2);
+        currentRange.textContent = `${min.toLocaleString()}–${max.toLocaleString()}`;
+      }
+
+      function start(){
+        // initial range from dropdown or hash
+        const initial = parseInt(difficultySel.value,10) || 100;
+        setRange(initial);
+        parseHash();
+        loadPrefs();
+      }
+
+      function handleGuess(){
+        const val = parseInt(guessEl.value,10);
+        if(Number.isNaN(val)) return;
+        attempts++;
+        attemptsEl.textContent = attempts;
+        if(val === target){
+          games++;
+          gamesEl.textContent = games;
+          feedbackEl.innerHTML = `Correct! The number was <strong>${target}</strong>. `+
+            `You took <strong>${attempts}</strong> attempt${attempts===1?'':'s'}. `+
+            `<button id="again">Play again</button>`;
+          saveBest(attempts);
+          const againBtn = document.getElementById('again');
+          if(againBtn) againBtn.addEventListener('click', () => setRange(max));
+        } else if(val < target){
+          feedbackEl.textContent = 'Higher ↑';
+          if(val >= min) min = val+1; // shrink the range safely
+          updateMidHint();
+        } else {
+          feedbackEl.textContent = 'Lower ↓';
+          if(val <= max) max = val-1;
+          updateMidHint();
+        }
+        guessEl.focus();
+        guessEl.select();
+      }
+
+      submitEl.addEventListener('click', handleGuess);
+      guessEl.addEventListener('keydown', (e)=>{ if(e.key==='Enter'){ handleGuess(); }});
+      newGameBtn.addEventListener('click', ()=> setRange(parseInt(difficultySel.value,10)) );
+      difficultySel.addEventListener('change', ()=> setRange(parseInt(difficultySel.value,10)) );
+      window.addEventListener('hashchange', parseHash);
+
+      start();
+    })();
+  </script>
+</body>
+</html>
